@@ -1,0 +1,14 @@
+{
+  "name": "greymarket-scraper",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "scrape": "node src/index.js",
+    "scrape:dry": "node src/index.js --dry-run",
+    "test:dhgate": "node src/scrapers/dhgate.js --test"
+  },
+  "dependencies": {
+    "playwright": "^1.42.0",
+    "dotenv": "^16.4.5"
+  }
+}

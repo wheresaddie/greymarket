@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GreyMarket</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&display=swap" rel="stylesheet"/>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.23.5/babel.min.js"></script>
+  <style>
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:#0a0908; }
+    ::-webkit-scrollbar{width:4px}
+    ::-webkit-scrollbar-track{background:#0a0908}
+    ::-webkit-scrollbar-thumb{background:#3a3530}
+    @keyframes ticker{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect}=React;
+const BG="#0a0908",DIM="#1c1917",PAPER="#f0ece3",GREY="#3a3530",MID="#5a5550",FAINT="#2a2520";
+const OC={DELIVERED:"#39d98a",SEIZED:"#ff4444","IN TRANSIT":"#f0a500",LOST:"#666055"};
+const OS={DELIVERED:"✓",SEIZED:"✗","IN TRANSIT":"⟳",LOST:"?"};
+const GEO={
+  "Guangzhou":[710,195],"Shenzhen":[715,205],"Fujian":[725,185],"Shanghai":[730,175],
+  "Hong Kong":[718,210],"Los Angeles":[85,200],"Newark":[220,170],"Chicago":[185,175],
+  "New York":[225,165],"Unknown":[460,250],"CN":[720,200],"CBP":[200,195],
+  "DELIVERED":[155,215],"SEIZED":[200,195],"IN TRANSIT":[460,140],"LOST":[460,250],
+};
+const MOCK=[{
+  id:"GM-0001",day:1,date:"2026-03-25",brand:"GUCCI",item:"Messenger Bag — Vintage Canvas",
+  platform:"DHgate",seller:"diy_unique",sellerOrigin:"CN",originKey:"CN",
+  acquisitionPrice:17.7,retailPrice:null,tracking:null,legalCode:"15 U.S.C. § 1124",
+  declaredAs:"Handbag / personal use",outcome:"IN TRANSIT",
+  outcomeNote:"Purchase confirmed. Awaiting shipment scan.",
+  riskScore:32,detectionOdds:"1 in 400",route:"ePacket / standard",
+  agentXP:0,hops:["CN","IN TRANSIT"],ipfs:null,txHash:null,
+  minted:"2026-03-25T17:03:06Z",network:"Base Mainnet",
+}];
+function computeArchive(rs){
+  const d=rs.filter(r=>r.outcome==="DELIVERED").length;
+  const s=rs.filter(r=>r.outcome==="SEIZED").length;
+  const t=rs.filter(r=>r.outcome==="IN TRANSIT").length;
+  const l=rs.filter(r=>r.outcome==="LOST").length;
+  const xp=rs.reduce((a,r)=>a+(r.agentXP||0),0);
+  const spent=rs.reduce((a,r)=>a+(r.acquisitionPrice||0),0);
+  let streak=0,longest=0;
+  for(const r of [...rs].sort((a,b)=>a.day-b.day)){
+    if(r.outcome==="DELIVERED"){streak++;longest=Math.max(longest,streak);}
+    else if(r.outcome==="SEIZED"||r.outcome==="LOST")streak=0;
+  }
+  const lvl=Math.floor(xp/1000)+1;
+  return{total:rs.length,delivered:d,seized:s,transit:t,lost:l,
+    totalSpent:Math.round(spent*100)/100,longestStreak:Math.max(longest,1),
+    currentStreak:Math.max(streak,0),agentLevel:lvl,agentXP:xp,xpToNext:lvl*1000,
+    beatRate:rs.length>0?Math.round((d/rs.length)*100):0,
+    cbpWinRate:rs.length>0?Math.round((s/rs.length)*100):0};
+}
+function useTick(fps=30){
+  const[t,setT]=useState(0);
+  useEffect(()=>{const id=setInterval(()=>setT(n=>n+1),1000/fps);return()=>clearInterval(id);},[fps]);
+  return t;
+}
+function App(){
+  const[tab,setTab]=useState("map");
+  const[active,setActive]=useState(null);
+  const[receipts,setReceipts]=useState(MOCK);
+  const[archive,setArchive]=useState(computeArchive(MOCK));
+  const tick=useTick(20);
+  const today=new Date().toISOString().split("T")[0];
+  useEffect(()=>{
+    fetch("/api/receipts").then(r=>r.json())
+      .then(data=>{if(data&&data.length>0){setReceipts(data);setArchive(computeArchive(data));}})
+      .catch(()=>{});
+  },[]);
+  const W=900,H=300;
+  const allNodes={};
+  receipts.forEach(r=>r.hops&&r.hops.forEach(h=>{if(!allNodes[h])allNodes[h]=GEO[h]||[450,200];}));
+  const conts=[
+    "M 60,120 L 80,110 L 120,115 L 160,130 L 200,155 L 210,190 L 200,220 L 180,240 L 160,235 L 140,220 L 110,200 L 80,180 L 60,155 Z",
+    "M 390,100 L 430,95 L 460,100 L 470,120 L 450,135 L 420,130 L 400,120 Z",
+    "M 550,80 L 650,70 L 760,90 L 780,140 L 750,170 L 700,180 L 650,170 L 600,160 L 560,140 L 540,120 Z",
+    "M 440,150 L 480,145 L 500,165 L 495,210 L 470,230 L 445,220 L 430,195 L 435,165 Z",
+  ];
+  return(
+    <div style={{background:BG,minHeight:"100vh",fontFamily:"monospace",color:PAPER}}>
+      <div style={{position:"fixed",inset:0,pointerEvents:"none",zIndex:9999,backgroundImage:"repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.04) 2px,rgba(0,0,0,0.04) 4px)"}}/>
+      <div style={{background:DIM,padding:"9px 24px",display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:8,letterSpacing:"0.18em",color:MID,borderBottom:`1px solid ${GREY}`}}>
+        <span style={{color:"#5a5550"}}>GREYMARKET · AUTONOMOUS ACQUISITION AGENT · BASE MAINNET · SPIRIT PROTOCOL</span>
+        <span><span style={{color:OC.DELIVERED}}>● </span><span style={{color:MID}}>ACTIVE · {today}</span></span>
+      </div>
+      <div style={{padding:"28px 24px 20px",display:"grid",gridTemplateColumns:"1fr auto",alignItems:"end",gap:20,borderBottom:`1px solid ${GREY}`}}>
+        <div>
+          <div style={{fontSize:9,letterSpacing:"0.2em",color:PAPER,marginBottom:8}}>Legally questionable. Cryptographically exact. Culturally inevitable.</div>
+          <div style={{fontFamily:"'Cormorant Garamond',Georgia,serif",fontSize:"clamp(42px,8vw,86px)",fontWeight:300,lineHeight:0.9,color:PAPER}}>Grey<br/><em>Market</em></div>
+        </div>
+        <div style={{fontSize:7.5,letterSpacing:"0.12em",color:MID,textAlign:"right",lineHeight:2}}>
+          <div style={{fontSize:9,color:PAPER,marginBottom:4}}>ADDIE WAGENKNECHT</div>
+          GENESIS 10 · SPIRIT PROTOCOL<br/>
+          GM-{String(archive.total).padStart(4,"0")} · LVL {archive.agentLevel} · {archive.agentXP} XP
+        </div>
+      </div>
+      <div style={{overflow:"hidden",whiteSpace:"nowrap",fontSize:8,letterSpacing:"0.12em",color:MID,padding:"7px 0",borderBottom:`1px solid ${GREY}`,background:DIM}}>
+        <div style={{display:"inline-block",animation:"ticker 45s linear infinite"}}>
+          {[...receipts,...receipts].map((r,i)=>(
+            <span key={i} style={{paddingRight:40}}>
+              <span style={{color:OC[r.outcome]}}>{OS[r.outcome]}</span>{" "}
+              <span style={{color:PAPER,opacity:0.6}}>{r.id}</span>
+              {" · "}{r.brand}{" · $"}{r.acquisitionPrice}{" · risk:"}
+              <span style={{color:r.riskScore>75?OC.SEIZED:r.riskScore>45?OC["IN TRANSIT"]:OC.DELIVERED}}>{r.riskScore}</span>{" ·"}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div style={{display:"flex",borderBottom:`1px solid ${GREY}`,background:DIM,padding:"0 24px"}}>
+        {[["map","Acquisition Map"],["score","Scoreboard"],["log","Agent Log"],["statement","Statement"]].map(([k,l])=>(
+          <button key={k} onClick={()=>setTab(k)} style={{background:"none",border:"none",cursor:"pointer",padding:"10px 16px",fontSize:8,letterSpacing:"0.2em",textTransform:"uppercase",color:tab===k?PAPER:MID,borderBottom:tab===k?`1px solid ${PAPER}`:"1px solid transparent",fontFamily:"monospace",marginBottom:-1}}>{l}</button>
+        ))}
+      </div>
+      {tab==="map"&&(
+        <div>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:"auto",display:"block",background:BG,borderBottom:`1px solid ${GREY}`}}>
+            <defs>
+              <filter id="bs"><feGaussianBlur stdDeviation="1.5"/></filter>
+              <filter id="bm"><feGaussianBlur stdDeviation="3"/></filter>
+            </defs>
+            {Array.from({length:18},(_,i)=><line key={`v${i}`} x1={i*50} y1={0} x2={i*50} y2={H} stroke={FAINT} strokeWidth={0.4}/>)}
+            {Array.from({length:8},(_,i)=><line key={`h${i}`} x1={0} y1={i*40} x2={W} y2={i*40} stroke={FAINT} strokeWidth={0.4}/>)}
+            {conts.map((d,i)=><path key={i} d={d} fill={FAINT} stroke={GREY} strokeWidth={0.5} opacity={0.7}/>)}
+            <line x1={0} y1={180} x2={W} y2={180} stroke={GREY} strokeWidth={0.5} strokeDasharray="4 8" opacity={0.4}/>
+            {receipts.map((r,ri)=>{
+              const color=OC[r.outcome];
+              const isActive=active===null||active===ri;
+              return r.hops&&r.hops.map((h,i)=>{
+                if(i===r.hops.length-1)return null;
+                const[x1,y1]=GEO[h]||[450,200];
+                const[x2,y2]=GEO[r.hops[i+1]]||[450,200];
+                const mx=(x1+x2)/2,my=(y1+y2)/2-25-Math.abs(x2-x1)*0.06;
+                return(
+                  <g key={`${ri}-${i}`} opacity={isActive?1:0.1}>
+                    <path d={`M${x1},${y1} Q${mx},${my} ${x2},${y2}`} fill="none" stroke={color} strokeWidth={4} opacity={0.06} filter="url(#bm)"/>
+                    <path d={`M${x1},${y1} Q${mx},${my} ${x2},${y2}`} fill="none" stroke={color} strokeWidth={0.8} strokeDasharray={r.outcome==="IN TRANSIT"?"6 4":r.outcome==="LOST"?"3 6":"none"} opacity={0.7}/>
+                  </g>
+                );
+              });
+            })}
+            {receipts.map((r,ri)=>{
+              if(active!==null&&active!==ri)return null;
+              return r.hops&&r.hops.map((h,i)=>{
+                if(i===r.hops.length-1)return null;
+                const[x1,y1]=GEO[r.hops[i]]||[450,200];
+                const[x2,y2]=GEO[r.hops[i+1]]||[450,200];
+                const p=150,off=(r.day*17+i*31)%p,t2=((tick+off)%p)/p;
+                const px=x1+(x2-x1)*t2,py=y1+(y2-y1)*t2;
+                return(
+                  <g key={`p${ri}-${i}`}>
+                    <circle cx={px} cy={py} r={5} fill={OC[r.outcome]} opacity={0.15} filter="url(#bs)"/>
+                    <circle cx={px} cy={py} r={2} fill={OC[r.outcome]} opacity={0.9}/>
+                  </g>
+                );
+              });
+            })}
+            {Object.entries(allNodes).map(([name,[x,y]])=>{
+              const isOut=["DELIVERED","SEIZED","IN TRANSIT","LOST"].includes(name);
+              const color=isOut?OC[name]:PAPER;
+              const r=isOut?6:4;
+              return(
+                <g key={name}>
+                  {isOut&&<circle cx={x} cy={y} r={r+4+(tick%30)*0.3} fill="none" stroke={color} strokeWidth={0.5} opacity={Math.max(0,0.2-(tick%30)*0.006)}/>}
+                  <circle cx={x} cy={y} r={r+6} fill={color} opacity={0.08} filter="url(#bs)"/>
+                  <circle cx={x} cy={y} r={r} fill={BG} stroke={color} strokeWidth={isOut?1.2:0.8}/>
+                  <circle cx={x} cy={y} r={Math.max(0,r-1.5)} fill={color} opacity={isOut?0.8:0.5}/>
+                  <text x={x} y={y-r-4} textAnchor="middle" fontSize={isOut?7:6.5} fontFamily="monospace" fill={color} opacity={0.9}>{name}</text>
+                </g>
+              );
+            })}
+            <g transform={`translate(${W-130},12)`}>
+              {Object.entries(OC).map(([s,c],i)=>(
+                <g key={i} transform={`translate(0,${i*16})`}>
+                  <circle cx={5} cy={5} r={3} fill={c} opacity={0.8}/>
+                  <text x={13} y={9} fontSize={6.5} fontFamily="monospace" fill={c} opacity={0.8}>{s}</text>
+                </g>
+              ))}
+            </g>
+            {receipts.map((r,ri)=>{
+              const[ox,oy]=GEO[r.originKey]||GEO["Unknown"];
+              return<circle key={ri} cx={ox} cy={oy} r={16} fill="transparent" style={{cursor:"pointer"}} onClick={()=>setActive(active===ri?null:ri)}/>;
+            })}
+            <text x={8} y={H-6} fontSize={6} fontFamily="monospace" fill={GREY} letterSpacing="0.1em">GREYMARKET · ACQUISITION TRACE · {receipts.length} ACTIVE ROUTES</text>
+          </svg>
+          <div style={{padding:"16px 24px",borderBottom:`1px solid ${GREY}`}}>
+            <div style={{fontSize:7,letterSpacing:"0.2em",color:MID,marginBottom:10}}>SELECT ACQUISITION</div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              {receipts.map((r,i)=>(
+                <button key={i} onClick={()=>setActive(active===i?null:i)} style={{background:active===i?OC[r.outcome]+"22":"transparent",border:`1px solid ${active===i?OC[r.outcome]:GREY}`,color:active===i?OC[r.outcome]:MID,padding:"6px 12px",fontSize:8,fontFamily:"monospace",letterSpacing:"0.1em",cursor:"pointer"}}>
+                  {OS[r.outcome]} {r.id} {r.brand}
+                </button>
+              ))}
+            </div>
+          </div>
+          {active!==null&&receipts[active]&&(
+            <div style={{padding:"20px 24px",display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:1,background:GREY}}>
+              {[["OBJECT",`${receipts[active].brand} ${receipts[active].item}`],["TRACKING",receipts[active].tracking||"awaiting"],["PRICE",`$${receipts[active].acquisitionPrice}`],["RISK",`${receipts[active].riskScore}/100`],["PLATFORM",receipts[active].platform],["SELLER",receipts[active].seller],["ROUTE",receipts[active].route],["DECLARED AS",receipts[active].declaredAs],["STATUS",receipts[active].outcome],["NOTE",receipts[active].outcomeNote],["BLOCK",receipts[active].block||"pending"],["XP",receipts[active].agentXP>0?`+${receipts[active].agentXP}`:"pending"]].map(([label,value],i)=>(
+                <div key={i} style={{background:BG,padding:"10px 14px"}}>
+                  <div style={{fontSize:6.5,letterSpacing:"0.2em",color:MID,marginBottom:4}}>{label}</div>
+                  <div style={{fontSize:10,fontFamily:"monospace",color:label==="STATUS"?OC[receipts[active].outcome]:PAPER,lineHeight:1.4}}>{value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {tab==="score"&&(
+        <div style={{padding:"24px"}}>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1px 1fr",border:`1px solid ${GREY}`}}>
+            <div style={{padding:"20px"}}>
+              <div style={{fontSize:7,letterSpacing:"0.25em",color:MID,marginBottom:10}}>GREYMARKET AGENT</div>
+              <div style={{fontSize:56,fontFamily:"monospace",fontWeight:200,color:OC.DELIVERED,lineHeight:1}}>{archive.delivered}</div>
+              <div style={{fontSize:7,color:MID,fontStyle:"italic",marginBottom:16}}>deliveries</div>
+              <div style={{marginBottom:16}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:7,color:MID}}>LVL {archive.agentLevel}</span>
+                  <span style={{fontSize:7,color:"#f0a500"}}>{archive.agentXP}/{archive.xpToNext} XP</span>
+                </div>
+                <div style={{height:2,background:FAINT}}><div style={{height:"100%",width:`${(archive.agentXP/archive.xpToNext)*100}%`,background:"#f0a500"}}/></div>
+              </div>
+              <div style={{display:"flex",gap:3}}>
+                {Array.from({length:archive.longestStreak},(_,i)=>(
+                  <div key={i} style={{width:7,height:7,borderRadius:1,background:i<archive.currentStreak?OC.DELIVERED:FAINT,border:`1px solid ${i<archive.currentStreak?OC.DELIVERED:GREY}`}}/>
+                ))}
+              </div>
+              <div style={{fontSize:7,color:OC.DELIVERED,marginTop:4}}>{archive.currentStreak} consecutive</div>
+            </div>
+            <div style={{background:GREY}}/>
+            <div style={{padding:"20px"}}>
+              <div style={{fontSize:7,letterSpacing:"0.25em",color:MID,marginBottom:10}}>U.S. CBP</div>
+              <div style={{fontSize:56,fontFamily:"monospace",fontWeight:200,color:OC.SEIZED,lineHeight:1}}>{archive.seized}</div>
+              <div style={{fontSize:7,color:MID,fontStyle:"italic",marginBottom:16}}>seizures</div>
+              <div style={{marginBottom:12}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:7,color:MID}}>ENFORCEMENT RATE</span>
+                  <span style={{fontSize:7,color:OC.SEIZED}}>{archive.cbpWinRate}%</span>
+                </div>
+                <div style={{height:2,background:FAINT}}><div style={{height:"100%",width:`${archive.cbpWinRate}%`,background:OC.SEIZED}}/></div>
+              </div>
+              <div>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:7,color:MID}}>AGENT BEAT RATE</span>
+                  <span style={{fontSize:7,color:OC.DELIVERED}}>{archive.beatRate}%</span>
+                </div>
+                <div style={{height:2,background:FAINT}}><div style={{height:"100%",width:`${archive.beatRate}%`,background:OC.DELIVERED}}/></div>
+              </div>
+            </div>
+          </div>
+          <div style={{border:`1px solid ${GREY}`,borderTop:"none",padding:"16px 20px",marginTop:1}}>
+            <div style={{fontSize:7,letterSpacing:"0.2em",color:MID,marginBottom:8}}>OUTCOME DISTRIBUTION · {archive.total} ACQUISITIONS</div>
+            <div style={{height:12,display:"flex",background:FAINT,marginBottom:8}}>
+              {[{pct:archive.total>0?(archive.delivered/archive.total)*100:0,color:OC.DELIVERED},{pct:archive.total>0?(archive.seized/archive.total)*100:0,color:OC.SEIZED},{pct:archive.total>0?(archive.transit/archive.total)*100:0,color:OC["IN TRANSIT"]},{pct:archive.total>0?(archive.lost/archive.total)*100:0,color:OC.LOST}].map((seg,i)=>(
+                <div key={i} style={{width:`${seg.pct}%`,background:seg.color,borderRight:i<3?`1px solid ${BG}`:"none"}}/>
+              ))}
+            </div>
+            <div style={{display:"flex",gap:20,fontSize:7.5}}>
+              {[[OC.DELIVERED,`✓ ${archive.delivered} delivered`],[OC.SEIZED,`✗ ${archive.seized} seized`],[OC["IN TRANSIT"],`⟳ ${archive.transit} transit`],[OC.LOST,`? ${archive.lost} lost`]].map(([c,l],i)=>(
+                <span key={i} style={{color:c}}>{l}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {tab==="log"&&(
+        <div style={{padding:"24px"}}>
+          <div style={{background:BG,border:`1px solid ${GREY}`,fontFamily:"monospace",fontSize:10,lineHeight:1.9,padding:"12px 16px"}}>
+            <div style={{color:MID,marginBottom:8,fontSize:8}}>── AGENT LOG ─────────────────────────────────</div>
+            {[
+              {t:"04:17:33",c:MID,m:"SCRAPE DHgate query='balenciaga sneaker' results=847"},
+              {t:"04:17:44",c:"#f0a500",m:"SELECT hao_sport_shoes $47.00 risk=22 route=ePacket"},
+              {t:"04:18:01",c:OC.DELIVERED,m:"PURCHASE CONFIRMED tracking=YT2291038471CN"},
+              {t:"04:18:02",c:OC.DELIVERED,m:"RECEIPT MINTED block=#19,847,221 ipfs=QmX9k2..."},
+              {t:"17:44:02",c:OC.SEIZED,m:"STATUS_UPDATE GM-0038 SEIZED CBP Newark"},
+              {t:"00:00:01",c:"#f0a500",m:"DAY RESET acquisition_cycle initiated"},
+            ].map((l,i)=>(
+              <div key={i} style={{display:"flex",gap:16}}>
+                <span style={{color:GREY,minWidth:52}}>{l.t}</span>
+                <span style={{color:l.c}}>{l.m}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {tab==="statement"&&(
+        <div style={{padding:"24px",maxWidth:640}}>
+          {["A Birkin costs $10,000 and has a waitlist. A replica costs $89 and ships in two weeks. The counterfeit is not a deviation from the system — it is the system's inverse.","GreyMarket builds an archive of faux luxury with full provenance for objects that were never meant to have provenance.","Every successful delivery proves enforcement failed. Every seizure proves it tried. The agent persists because the shadows persist.","The luxury industry spends billions to make this archive impossible. The agent builds it anyway."].map((p,i)=>(
+            <div key={i} style={{borderLeft:`1px solid ${i%2===0?GREY:FAINT}`,paddingLeft:20,marginBottom:28}}>
+              <p style={{fontFamily:"Georgia,serif",fontSize:15,lineHeight:1.9,color:i===3?MID:PAPER}}>{p}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <div style={{marginTop:40,padding:"16px 24px",borderTop:`1px solid ${GREY}`,display:"flex",justifyContent:"space-between",fontSize:7,color:GREY,letterSpacing:"0.12em",lineHeight:2}}>
+        <div>GREYMARKET · ADDIE WAGENKNECHT · GENESIS 10</div>
+        <div>SPIRIT PROTOCOL · BASE MAINNET · ARCHIVE GROWS DAILY</div>
+      </div>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
